@@ -15,18 +15,18 @@
         }
 
         .background {
+            position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
-            background-image: url('simgang/public/images/bg-sertif.png');
-            background-size: 100% 100%;
+            background-image: url("{{ public_path('public/images/bg-sertif.png') }}");
+            background-size: cover;
             background-position: center;
             background-repeat: no-repeat;
-            position: absolute;
-            z-index: -1;
+            z-index: -900;
+            opacity: 1;
         }
-
         .container {
             width: 100%;
             padding: 10px;
@@ -131,7 +131,7 @@
     $ex3 = explode('-', $format_tgl_selesai);
     $ex4 = explode('-', $format_tgl_sertifikat);
     ?>
-    <div class="background"></div>
+    <div class="background"><img src="{{ asset('images/bg-sertif.png') }}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;" /></div> 
 
     <div class="container">
         <h2 class="title">DAFTAR NILAI<br>HASIL PELAKSANAAN<br>Praktik Kerja Lapangan</h2>

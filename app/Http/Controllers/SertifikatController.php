@@ -277,6 +277,7 @@ class SertifikatController extends Controller
             
             // Mengatur ukuran kertas dan orientasi
             $pdf->setPaper('A4', 'portrait');
+            // return $pdf;
 
             // Menentukan nama file PDF yang akan diunduh
             $fileName = 'sertifikat_gabungan_' . str_replace(' ', '_', $sertifikat->nama_lengkap) . '_' . date('Y-m-d') . '.pdf';
