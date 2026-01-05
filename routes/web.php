@@ -31,6 +31,34 @@ Route::middleware(['auth', 'web'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::post('/dashboard/simpanpengumuman', [DashboardController::class, 'simpanpengumuman'])->name('notifikasi');
 
+    ////////////////
+    // untuk approve akun siswa oleh mentor
+Route::middleware(['auth'])->group(function () {
+Route::get('/mentor/fill-data/{id}', [SertifikatController::class, 'showFillForm'])->name('mentor.fillData');
+Route::post('/mentor/fill-data/{id}', [SertifikatController::class, 'storeFillData'])->name('mentor.storeFillData');
+
+    // daftar siswa menunggu persetujuan
+    Route::get('/mentor/pending', [SertifikatController::class, 'pending'])->name('mentor.pending');
+
+    // // form isi data sertifikat (baru)
+    // Route::get('/mentor/fill/{id}', [SertifikatController::class, 'showFillForm'])
+    //     ->name('mentor.fillData');
+    // Route::post('/mentor/fill/{id}', [SertifikatController::class, 'storeFillData'])
+    //     ->name('mentor.storeFillData');
+
+
+    // tombol approve (aktif kalau sudah ada sertifikat)
+    Route::post('/mentor/approve/{id}', [SertifikatController::class, 'approve'])
+        ->name('mentor.approve');
+
+
+
+        
+        
+});
+
+
+
     // Rute-rute spesifik untuk Dashboard (Admin/Mentor)
     Route::prefix('dashboard')->name('dashboard.')->group(function () {
         Route::get('/siswaaktif', [DashboardController::class, 'siswaAktif'])->name('siswaaktif');
@@ -55,7 +83,12 @@ Route::middleware(['auth', 'web'])->group(function () {
 
     // Rute API untuk mengambil data absensi menggunakan DataTables
     Route::get('/api/mentor/attendance', [MentorAttendanceController::class, 'getAttendanceData'])->name('mentor.attendance.data');
+    Route::get('/izin', [\App\Http\Controllers\MentorAttendanceController::class, 'izinList'])->name('izin');
+
+    Route::post('/izin/{id}/approve', [\App\Http\Controllers\MentorAttendanceController::class, 'approveIzin'])->name('izin.approve');
+    Route::post('/izin/{id}/reject', [\App\Http\Controllers\MentorAttendanceController::class, 'rejectIzin'])->name('izin.reject');
     });
+
 
     // Dashboard Siswa - Data Management routes
     Route::prefix('dashboardsiswa')->name('dashboardsiswa.')->group(function () {
@@ -120,7 +153,6 @@ Route::get('/announcements', function () {
 
 // Resource routes for AnnouncementController
 // This single line creates routes for index, create, store, show, edit, update, destroy
-Route::resource('api/announcements', AnnouncementController::class)->except(['create', 'edit']);
 Route::post('/dashboard/simpanpengumuman', [App\Http\Controllers\DashboardController::class, 'simpanpengumuman'])->name('notifikasi');
 // Route untuk halaman pengumuman
 Route::get('/dashboard/pengumuman', [DashboardController::class, 'pengumuman'])->name('dashboard.pengumuman');

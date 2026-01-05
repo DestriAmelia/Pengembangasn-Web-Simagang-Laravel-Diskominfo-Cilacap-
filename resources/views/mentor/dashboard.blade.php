@@ -493,6 +493,10 @@
                 <a href="{{ route('mentor.create') }}" class="action-button btn-primary">
                     <i class="fas fa-user-plus"></i> Tambah Siswa
                 </a>
+
+                <a href="{{ route('mentor.pending') }}" class="action-button btn-warning">
+        <i class="fas fa-user-clock"></i> Siswa Menunggu Persetujuan
+    </a>
             </div>
         </div>
 

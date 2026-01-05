@@ -106,6 +106,12 @@
                                 <span>Siswa</span>
                             </a>
                         </li>
+                        <li class="{{ request()->routeIs('mentor.izin') ? 'active' : '' }}">
+                            <a href="{{ route('mentor.izin') }}">
+                                <i class="fas fa-user-clock"></i>
+                                <span>Izin</span>
+                            </a>
+                        </li>
                         <li class="{{ request()->routeIs('user.index') ? 'active' : '' }}">
                             <a href="{{ route('user.index') }}">
                                 <i class="fas fa-users"></i>

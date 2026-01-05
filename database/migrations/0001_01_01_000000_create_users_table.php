@@ -17,6 +17,8 @@ return new class extends Migration
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
+            $table->unsignedBigInteger('id_sertifikat')->nullable()->after('id');
+            $table->foreign('id_sertifikat')->references('id')->on('sertifikat_pkl')->onDelete('set null');
             $table->rememberToken();
             $table->timestamps();
         });

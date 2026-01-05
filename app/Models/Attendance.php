@@ -28,6 +28,7 @@ class Attendance extends Model
         'location',
         'notes',
         'time',
+        'approved_status',
     ];
 
     /**
@@ -37,17 +38,22 @@ class Attendance extends Model
      */
     protected $casts = [
         'date' => 'date', // Mengubah 'date' menjadi objek Carbon secara otomatis
-        'time' => 'datetime:H:i:s', // Mengubah 'time' menjadi string waktu
+        'time' => 'string', // Mengubah 'time' menjadi string waktu
     ];
 
     // --- Relationship to User ---
     // Tambahkan relasi ini untuk mendapatkan informasi user yang terkait dengan presensi ini
-    public function user()
+    // public function user()
+    // {
+    //     return $this->belongsTo(User::class, 'id_sertifikat', 'id_sertifikat');
+    //     // Keterangan:
+    //     // User::class : Nama model induk
+    //     // 'id_sertifikat' (arg 2): Nama foreign key di tabel 'attendances' (model saat ini)
+    //     // 'id_sertifikat' (arg 3): Nama local key di tabel 'users' (model induk)
+    // }
+    
+     public function sertifikat()
     {
-        return $this->belongsTo(User::class, 'id_sertifikat', 'id_sertifikat');
-        // Keterangan:
-        // User::class : Nama model induk
-        // 'id_sertifikat' (arg 2): Nama foreign key di tabel 'attendances' (model saat ini)
-        // 'id_sertifikat' (arg 3): Nama local key di tabel 'users' (model induk)
+        return $this->belongsTo(SertifikatPKL::class, 'id_sertifikat', 'id_sertifikat');
     }
 }

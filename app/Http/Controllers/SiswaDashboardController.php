@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Validator;
 use App\Models\Task;
 use App\Models\Attendance;
 use App\Models\User;
+use App\Models\Login;
 
 
 
@@ -455,7 +456,7 @@ public function getIndividualPdfs(Request $request)
         ], 200); // 200 OK
 
     } catch (\Exception $e) {
-        \Log::error('Gagal mengambil daftar PDF untuk ID Sertifikat: ' . $e->getMessage(), ['exception' => $e, 'id_sertifikat' => $request->id_sertifikat]);
+        Log::error('Gagal mengambil daftar PDF untuk ID Sertifikat: ' . $e->getMessage(), ['exception' => $e, 'id_sertifikat' => $request->id_sertifikat]);
         return response()->json([
             'success' => false,
             'message' => 'Terjadi kesalahan saat mengambil file PDF: ' . $e->getMessage()
@@ -593,13 +594,13 @@ public function getMessagesForStudent(Request $request)
         ]);
 
     } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
-        \Log::error('Task not found for mark as read: ' . $task_id);
+        Log::error('Task not found for mark as read: ' . $task_id);
         return response()->json([
             'success' => false,
             'message' => 'Pesan tidak ditemukan.'
         ], 404);
     } catch (\Exception $e) {
-        \Log::error('Error marking task as read: ' . $e->getMessage(), ['exception' => $e, 'task_id' => $task_id]);
+        Log::error('Error marking task as read: ' . $e->getMessage(), ['exception' => $e, 'task_id' => $task_id]);
         return response()->json([
             'success' => false,
             'message' => 'Terjadi kesalahan saat menandai pesan sebagai dibaca: ' . $e->getMessage()
@@ -699,492 +700,291 @@ public function index()
      *
      * @param  \Illuminate\Http\Request  $request
      * @return \Illuminate\Http\JsonResponse
+    */
+
+
+
+    ////////////////////////////////////////////////////////////////////////////
+     /**
+     * Simpan presensi hari ini (API).  absen masuk
      */
     public function store(Request $request)
     {
         $user = Auth::user();
+        $login = Login::where('username', $user->username)->first();
 
-        if (!$user) {
-            return response()->json(['success' => false, 'message' => 'User not authenticated'], 401);
+
+        // Pastikan mahasiswa punya id_sertifikat
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat belum tersedia. Hubungi mentor.'
+            ], 400);
         }
+
+        $idSertifikat = $login->id_sertifikat;
 
         $today = Carbon::today()->toDateString();
 
-        $existingAttendance = Attendance::where('user_id', $user->id)
-                                        ->where('date', $today)
-                                        ->first();
+        // Cek apakah sudah presensi hari ini
+        $existing = Attendance::where('id_sertifikat', $idSertifikat)
+            ->where('date', $today)
+            ->first();
 
-        if ($existingAttendance) {
+        if ($existing) {
             return response()->json(['success' => false, 'message' => 'Anda sudah melakukan presensi hari ini.'], 409);
         }
 
+        // Validasi input
+        $request->validate([
+            'status'   => 'required|in:Hadir,Izin,Alpha',
+            'location' => 'nullable|string|max:255',
+            'notes'    => 'nullable|string',
+        ]);
+
         try {
-            Attendance::create([
-                'user_id' => $user->id,
-                'id_sertifikat' => $user->id_sertifikat ?? null, // Pastikan model User memiliki atribut id_sertifikat
-                'date' => $today,
-                'status' => $request->status,
-                'location' => $request->location,
-                'notes' => $request->notes,
+            $attendance = Attendance::create([
+                'id_sertifikat' => $idSertifikat,
+                'date'          => $today,
+                'status'        => $request->status,
+                'location'      => $request->location,
+                'notes'         => $request->notes,
+                'time'          => Carbon::now()->format('H:i:s'),
             ]);
 
-            $todayStatus = $this->getTodayStatusData($user->id);
-            $recentHistory = $this->getRecentHistoryData($user->id);
-
             return response()->json([
-                'success' => true,
-                'message' => 'Presensi berhasil dicatat!',
-                'todayStatus' => $todayStatus,
-                'recentHistory' => $recentHistory
+                'success'       => true,
+                'message'       => 'Presensi berhasil dicatat!',
+                'todayStatus'   => $this->getTodayStatusData($idSertifikat),
+                'recentHistory' => $this->getRecentHistoryData($idSertifikat),
             ]);
         } catch (\Exception $e) {
             Log::error('Gagal mencatat presensi: ' . $e->getMessage(), ['exception' => $e]);
-            return response()->json(['success' => false, 'message' => 'Gagal mencatat presensi: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'Gagal mencatat presensi'], 500);
         }
     }
 
     /**
-     * Mendapatkan ringkasan presensi bulanan untuk Chart.js via AJAX.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
+     * Ringkasan bulanan.
      */
     public function getMonthlySummary(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
-            return response()->json([], 401);
+        $login = Login::where('username', $user->username)->first();
+
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat tidak ditemukan.'
+            ], 400);
         }
 
-        $month = $request->input('month', Carbon::now()->month);
-        $year = $request->input('year', Carbon::now()->year);
+            $idSertifikat = $login->id_sertifikat;
 
-        $data = $this->getMonthlySummaryData($user->id, (int)$month, (int)$year);
+        $month = (int) $request->input('month', Carbon::now()->month);
+        $year  = (int) $request->input('year', Carbon::now()->year);
 
-        return response()->json($data);
+        return response()->json($this->getMonthlySummaryData($idSertifikat, $month, $year));
     }
 
     /**
-     * Mendapatkan status presensi hari ini via AJAX.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
+     * Status presensi hari ini.
      */
     public function getTodayStatus(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
-            return response()->json(['status' => 'Unknown', 'message' => 'User not authenticated'], 401);
+        $login = Login::where('username', $user->username)->first();
+
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat tidak ditemukan.'
+            ], 400);
         }
 
-        $statusData = $this->getTodayStatusData($user->id);
+            $idSertifikat = $login->id_sertifikat;
+        // if (!$user) {
+        //     return response()->json(['status' => 'Unknown', 'message' => 'User not authenticated'], 401);
+        // }
 
-        return response()->json($statusData);
+        return response()->json($this->getTodayStatusData($idSertifikat));
     }
 
     /**
-     * Mendapatkan riwayat presensi 5 hari terakhir via AJAX.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
+     * Riwayat 5 hari terakhir.
      */
     public function getRecentHistory(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
-            return response()->json([], 401);
+        $login = Login::where('username', $user->username)->first();
+
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat tidak ditemukan.'
+            ], 400);
         }
 
-        $history = $this->getRecentHistoryData($user->id);
+            $idSertifikat = $login->id_sertifikat;
+        // if (!$user) {
+        //     return response()->json([], 401);
+        // }
 
-        return response()->json($history);
+        return response()->json($this->getRecentHistoryData($idSertifikat));
     }
 
+
+
+    ///////////////////////////////////////////////////////////////////////////////////
+    // ini untuk izin
+
+    public function izin(Request $request)
+{
+    $user = Auth::user();
+    $login = Login::where('username', $user->username)->first();
+
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat tidak ditemukan.'
+            ], 400);
+        }
+
+            $idSertifikat = $login->id_sertifikat;
+    
+           
+    $today = Carbon::today()->toDateString();
+
+    // Cek apakah sudah ada absensi hari ini
+    $existing = Attendance::where('id_sertifikat', $idSertifikat)
+                            ->where('date', $today)
+                            ->first();
+
+    if ($existing) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Presensi hari ini sudah tercatat.'
+        ], 409);
+    }
+
+    $attendance = Attendance::create([
+        'id_sertifikat' => $idSertifikat,
+        'date' => $today,
+        'status' => 'Izin',
+        'notes' => $request->notes,
+        'time' => Carbon::now()->format('H:i:s'),
+    ]);
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Izin berhasil dicatat!',
+        'data' => $attendance
+    ]);
+}
+
+    /////////////////////////////////////////////////////////////////////////////
     /**
-     * Helper: Mendapatkan data ringkasan bulanan.
-     *
-     * @param int $userId
-     * @param int $month
-     * @param int $year
-     * @return array
+     * Riwayat penuh (semua presensi user).
      */
-    private function getMonthlySummaryData(int $userId, int $month, int $year): array
+    public function getFullHistory(Request $request)
+    {
+        $user = Auth::user();
+        $login = Login::where('username', $user->username)->first();
+
+        if (!$login || !$login->id_sertifikat) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data sertifikat tidak ditemukan.'
+            ], 400);
+        }
+
+            $idSertifikat = $login->id_sertifikat;
+
+        $attendances = Attendance::where('id_sertifikat', $idSertifikat)
+            ->orderBy('date', 'desc')
+            ->get()
+            ->map(function ($attendance) {
+                return [
+                    'tanggal'   => Carbon::parse($attendance->date)->isoFormat('D MMMM YYYY'),
+                    'status'    => $attendance->status ?? 'Tidak diketahui',
+                    'keterangan'=> $attendance->notes ?? '-',
+                    'time'      => $attendance->time ?? Carbon::parse($attendance->created_at)->format('H:i'),
+                    // 'time'      => $attendance->time ?? null,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'data'    => $attendances,
+            'count'   => $attendances->count(),
+        ]);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////
+    /* =======================
+     * HELPER FUNCTIONS
+     * ======================= */
+    private function getMonthlySummaryData(string $idSertifikat, int $month, int $year): array
     {
         $startDate = Carbon::createFromDate($year, $month, 1)->startOfMonth();
-        $endDate = Carbon::createFromDate($year, $month, 1)->endOfMonth();
+        $endDate   = Carbon::createFromDate($year, $month, 1)->endOfMonth();
 
-        $attendances = Attendance::where('user_id', $userId)
+        $attendances = Attendance::where('id_sertifikat', $idSertifikat)
             ->whereBetween('date', [$startDate, $endDate])
             ->get();
 
-        // Hitung total hari dalam bulan, kecuali hari Minggu (misalnya jika libur)
-        $totalDaysInMonth = 0;
-        $tempDate = clone $startDate;
-        while ($tempDate->lte($endDate)) {
-            // Asumsi hari kerja: Senin-Jumat, atau semua hari jika presensi setiap hari
-            // Jika ada hari libur nasional atau akhir pekan yang tidak dihitung, Anda perlu menambahkan logika di sini
-            // Untuk contoh sederhana, kita hitung semua hari
-            $totalDaysInMonth++;
-            $tempDate->addDay();
-        }
+        $totalDaysInMonth = $endDate->day;
 
-        $presentCount = $attendances->where('status', 'Hadir')->count();
-        $absentCount = $attendances->where('status', 'Alpha')->count();
+        $presentCount    = $attendances->where('status', 'Hadir')->count();
+        $absentCount     = $attendances->where('status', 'Alpha')->count();
         $permissionCount = $attendances->where('status', 'Izin')->count();
 
-        $presentPercentage = $totalDaysInMonth > 0 ? round(($presentCount / $totalDaysInMonth) * 100) : 0;
-        $absentPercentage = $totalDaysInMonth > 0 ? round(($absentCount / $totalDaysInMonth) * 100) : 0;
-        $permissionPercentage = $totalDaysInMonth > 0 ? round(($permissionCount / $totalDaysInMonth) * 100) : 0;
-
-        $labels = [];
-        $presentData = [];
-        $absentData = [];
-        $permissionData = [];
-
-        for ($day = 1; $day <= $endDate->day; $day++) { // Iterasi sampai hari terakhir bulan
-            $date = Carbon::createFromDate($year, $month, $day)->toDateString();
-            $labels[] = $day;
-
-            $presentData[] = $attendances->where('date', $date)->where('status', 'Hadir')->count();
-            $absentData[] = $attendances->where('date', $date)->where('status', 'Alpha')->count();
-            $permissionData[] = $attendances->where('date', $date)->where('status', 'Izin')->count();
-        }
-
         return [
-            'totalDays' => $totalDaysInMonth,
-            'presentDays' => $presentCount,
-            'absentDays' => $absentCount,
-            'permissionDays' => $permissionCount,
-            'presentPercentage' => $presentPercentage,
-            'absentPercentage' => $absentPercentage,
-            'permissionPercentage' => $permissionPercentage,
-            'chartLabels' => $labels,
-            'chartPresentData' => $presentData,
-            'chartAbsentData' => $absentData,
-            'chartPermissionData' => $permissionData,
+            'totalDays'            => $totalDaysInMonth,
+            'presentDays'          => $presentCount,
+            'absentDays'           => $absentCount,
+            'permissionDays'       => $permissionCount,
+            'presentPercentage'    => $totalDaysInMonth ? round(($presentCount / $totalDaysInMonth) * 100) : 0,
+            'absentPercentage'     => $totalDaysInMonth ? round(($absentCount / $totalDaysInMonth) * 100) : 0,
+            'permissionPercentage' => $totalDaysInMonth ? round(($permissionCount / $totalDaysInMonth) * 100) : 0,
         ];
     }
 
-    /**
-     * Helper: Mendapatkan status presensi hari ini.
-     *
-     * @param int $userId
-     * @return array
-     */
-    private function getTodayStatusData(int $userId): array
+    private function getTodayStatusData(string $idSertifikat): array
     {
         $today = Carbon::today()->toDateString();
-        $attendance = Attendance::where('user_id', $userId)
-                                ->where('date', $today)
-                                ->first();
+        $attendance = Attendance::where('id_sertifikat', $idSertifikat)
+            ->where('date', $today)
+            ->first();
 
         if ($attendance) {
-            $status = $attendance->status;
-            $time = Carbon::parse($attendance->created_at)->format('H:i');
-            $location = $attendance->location;
-            $notes = $attendance->notes;
-            $message = "Anda sudah presensi $status pada pukul $time di $location. " . ($notes ? "Catatan: $notes" : "");
-            $badgeClass = '';
-            switch ($status) {
-                case 'Hadir':
-                    $badgeClass = 'status-badge-hadir';
-                    break;
-                case 'Izin':
-                    $badgeClass = 'status-badge-izin';
-                    break;
-                case 'Alpha':
-                    $badgeClass = 'status-badge-alpha';
-                    break;
-                default:
-                    $badgeClass = 'status-badge-pending';
-            }
-            return ['status' => $status, 'message' => $message, 'badgeClass' => $badgeClass];
-        } else {
-            return ['status' => 'Belum Presensi', 'message' => 'Anda belum melakukan presensi hari ini.', 'badgeClass' => 'status-badge-pending'];
+            $status   = $attendance->status;
+            $time     = $attendance->time ?? Carbon::parse($attendance->created_at)->format('H:i');
+            $location = $attendance->location ?? '-';
+            $notes    = $attendance->notes ?? '-';
+
+            $message = "Anda sudah presensi $status pada pukul $time di $location." . ($notes ? " Catatan: $notes" : "");
+
+            return ['status' => $status, 'message' => $message];
         }
+
+        return ['status' => 'Belum Presensi', 'message' => 'Anda belum melakukan presensi hari ini.'];
     }
 
-    /**
-     * Helper: Mendapatkan riwayat presensi 5 hari terakhir.
-     *
-     * @param int $userId
-     * @return \Illuminate\Database\Eloquent\Collection
-     */
-    private function getRecentHistoryData(int $userId)
-    {
-        // Mendapatkan riwayat 5 hari terakhir, tidak termasuk hari ini
-        return Attendance::where('user_id', $userId)
-                         ->where('date', '<', Carbon::today()->toDateString()) // Hanya tanggal sebelum hari ini
-                         ->orderBy('date', 'desc')
-                         ->limit(5)
-                         ->get();
-    }
-    public function get(Request $request)
-    {
-        $request->validate([
-            'id_sertifikat' => 'required|string',
-            'year' => 'required|integer',
-            'month' => 'required|integer|between:1,12',
-        ]);
-    
-        $idSertifikat = $request->input('id_sertifikat');
-        $year = $request->input('year');
-        $month = $request->input('month');
-    
-        // Pastikan query ini mengambil data yang benar
-        $attendanceRecords = DB::table('attendances') // Sesuaikan nama tabel Anda
-                            ->where('id_sertifikat', $idSertifikat)
-                            ->whereYear('date', $year)
-                            ->whereMonth('date', $month)
-                            ->orderBy('date', 'desc')
-                            ->get();
-    
-        return response()->json([
-            'success' => true,
-            'message' => 'Data retrieved successfully.',
-            'data' => $attendanceRecords
-        ]);
-    }
-
-    /**
-     * Save a new attendance record.
-     * Requires id_sertifikat, date, status, location, notes, time.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function save(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'id_sertifikat' => 'required|string|max:255',
-            'date' => 'required|date_format:Y-m-d',
-            'status' => 'required|in:Hadir,Izin', // Alpha akan ditangani secara otomatis jika tidak ada record
-            'location' => 'required|string|max:255',
-            'notes' => 'nullable|string|max:1000',
-            'time' => 'required|date_format:H:i:s', // Waktu presensi
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Invalid request data.',
-                'errors' => $validator->errors()
-            ], 400);
-        }
-
-        $idSertifikat = $request->input('id_sertifikat');
-        $date = $request->input('date');
-        $status = $request->input('status');
-        $location = $request->input('location');
-        $notes = $request->input('notes');
-        $time = $request->input('time');
-
-        try {
-            // Pastikan id_sertifikat valid
-            $user = User::where('id_sertifikat', $idSertifikat)->first();
-            if (!$user) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'User not found with the provided ID Sertifikat.'
-                ], 404);
-            }
-
-            // Cek apakah sudah ada presensi untuk tanggal ini
-            $existingAttendance = Attendance::where('id_sertifikat', $idSertifikat)
-                                            ->where('date', $date)
-                                            ->first();
-
-            if ($existingAttendance) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Attendance for this date already exists.'
-                ], 409); // 409 Conflict
-            }
-
-            $attendance = new Attendance();
-            $attendance->id_sertifikat = $idSertifikat;
-            $attendance->date = $date;
-            $attendance->status = $status;
-            $attendance->location = $location;
-            $attendance->notes = $notes;
-            $attendance->time = $time; // Simpan waktu presensi
-            $attendance->save();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Attendance saved successfully.',
-                'data' => $attendance
-            ], 201); // 201 Created
-
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to save attendance: ' . $e->getMessage()
-            ], 500);
-        }
-    }
-
-    /**
-     * Get attendance statistics for a specific user, month, and year.
-     * Requires id_sertifikat, year, and month.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function stats(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'id_sertifikat' => 'required|string|max:255',
-            'year' => 'required|integer|min:2000|max:2100',
-            'month' => 'required|integer|min:1|max:12',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Invalid request data.',
-                'errors' => $validator->errors()
-            ], 400);
-        }
-
-        $idSertifikat = $request->input('id_sertifikat');
-        $year = $request->input('year');
-        $month = $request->input('month');
-
-        try {
-            $user = User::where('id_sertifikat', $idSertifikat)->first();
-            if (!$user) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'User not found with the provided ID Sertifikat.'
-                ], 404);
-            }
-
-            $attendances = Attendance::where('id_sertifikat', $idSertifikat)
-                                    ->whereYear('date', $year)
-                                    ->whereMonth('date', $month)
-                                    ->get();
-
-            $presentDays = $attendances->where('status', 'Hadir')->count();
-            $permissionDays = $attendances->where('status', 'Izin')->count();
-            
-            // Hitung total hari kerja dalam bulan tersebut (tidak termasuk weekend jika perlu)
-            $totalDaysInMonth = Carbon::create($year, $month, 1)->daysInMonth;
-            
-            // Anda mungkin ingin menghitung hari kerja saja. Contoh sederhana:
-            // $totalWorkingDays = 0;
-            // for ($i = 1; $i <= $totalDaysInMonth; $i++) {
-            //     $date = Carbon::create($year, $month, $i);
-            //     if ($date->isWeekday()) { // Membutuhkan Carbon
-            //         $totalWorkingDays++;
-            //     }
-            // }
-            // Untuk kesederhanaan, kita anggap semua hari di bulan adalah potensi hari kerja
-            $totalDays = $totalDaysInMonth; // Atau $totalWorkingDays jika Anda menghitung hari kerja
-
-            $absentDays = $totalDays - ($presentDays + $permissionDays);
-            if ($absentDays < 0) $absentDays = 0; // Pastikan tidak negatif
-
-            $presentPercentage = $totalDays > 0 ? round(($presentDays / $totalDays) * 100) : 0;
-            $absentPercentage = $totalDays > 0 ? round(($absentDays / $totalDays) * 100) : 0;
-            $permissionPercentage = $totalDays > 0 ? round(($permissionDays / $totalDays) * 100) : 0;
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Attendance statistics retrieved successfully.',
-                'data' => [
-                    'totalDays' => $totalDays,
-                    'presentDays' => $presentDays,
-                    'absentDays' => $absentDays,
-                    'permissionDays' => $permissionDays,
-                    'presentPercentage' => $presentPercentage,
-                    'absentPercentage' => $absentPercentage,
-                    'permissionPercentage' => $permissionPercentage,
-                ]
-            ]);
-
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to retrieve attendance statistics: ' . $e->getMessage()
-            ], 500);
-        }
-    }
-
-     public function getFullHistory(Request $request)
-    {
-        // Untuk GET request, lebih disarankan menggunakan query() untuk mengambil parameter dari URL
-        $id_sertifikat = $request->query('id_sertifikat');
-
-        if (empty($id_sertifikat)) {
-            \Log::warning("getFullHistory: ID Sertifikat tidak ditemukan dalam permintaan.");
-            return response()->json([
-                'success' => false,
-                'message' => 'ID Sertifikat tidak ditemukan dalam permintaan.'
-            ], 400); // Mengembalikan status HTTP 400 Bad Request
-        }
-
-        try {
-            $attendances = Attendance::select('id', 'date', 'status', 'notes', 'time', 'created_at', 'updated_at') // <-- PILIH KOLOM YANG BENAR DARI DB
-                                    ->where('id_sertifikat', $id_sertifikat)
-                                    ->orderBy('date', 'desc')
-                                    ->get()
-                                    ->map(function ($attendance) {
-                                        return [
-                                            // 'id' => $attendance->id, // Jika perlu ID di frontend, bisa diaktifkan
-                                            'tanggal' => Carbon::parse($attendance->date)->isoFormat('D MMMM YYYY'), // <-- FORMAT TANGGAL DI SINI
-                                            'status' => $attendance->status ?? 'Status tidak tersedia',
-                                            'keterangan' => $attendance->notes ?? 'Tidak ada keterangan', // <-- GUNAKAN KOLOM 'notes' DARI DB
-                                            'time' => $attendance->time ?? null, // <-- GUNAKAN KOLOM 'time' DARI DB
-                                            // 'created_at' => $attendance->created_at, // Opsional
-                                            // 'updated_at' => $attendance->updated_at // Opsional
-                                        ];
-                                    });
-
-            // Debug: Log data untuk melihat isi sebenarnya
-            \Log::info('Attendance Data for getFullHistory:', $attendances->toArray());
-
-            return response()->json([
-                'success' => true,
-                'data' => $attendances,
-                'count' => $attendances->count(),
-                'message' => 'Riwayat presensi berhasil dimuat'
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error("Error in getFullHistory: " . $e->getMessage(), ['exception' => $e]);
-            return response()->json([
-                'success' => false,
-                'message' => 'Terjadi kesalahan saat memuat riwayat presensi: ' . $e->getMessage()
-            ], 500); // Mengembalikan status HTTP 500 Internal Server Error
-        }
-    }
-    public function deletePhoto(Request $request, $id_sertifikat)
-    {
-        // Temukan siswa berdasarkan id_sertifikat
-        $siswa = Siswa::where('id_sertifikat', $id_sertifikat)->firstOrFail();
-
-        // Pastikan pengguna yang login adalah pemilik profil yang akan dihapus
-        if (auth()->guard('siswa')->user()->id_sertifikat !== $siswa->id_sertifikat) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        if ($siswa->foto_profil_url) {
-            // Hapus file fisik dari storage
-            if (Storage::disk('public')->exists($siswa->foto_profil_url)) {
-                Storage::disk('public')->delete($siswa->foto_profil_url);
-            }
-
-            // Hapus path dari database
-            $siswa->foto_profil_url = null;
-            $siswa->save();
-
-            // Opsional: Buat foto profil default berdasarkan id_sertifikat
-            // Anda bisa menambahkan logika di sini jika ingin membuat avatar default dinamis
-            
-            return back()->with('success', 'Foto profil berhasil dihapus. Avatar default telah digunakan.');
-        }
-
-        return back()->with('error', 'Tidak ada foto profil untuk dihapus.');
-    }
+    private function getRecentHistoryData(string $idSertifikat)
+{
+    return Attendance::where('id_sertifikat', $idSertifikat)
+                     ->orderBy('date', 'desc')
+                     ->limit(5)
+                     ->get()
+                     ->map(function ($attendance) {
+                         return [
+                             'tanggal'   => Carbon::parse($attendance->date)->isoFormat('D MMMM YYYY'),
+                             'status'    => $attendance->status ?? '-',
+                             'lokasi'     => $attendance->location ?? '-',
+                             'keterangan'=> $attendance->notes ?? '-',
+                             'waktu'     => $attendance->time ?? Carbon::parse($attendance->created_at)->format('H:i'),
+                         ];
+                     });
+}
 }

@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Penilaian;
+use App\Models\User;
+use App\Models\Login;
 use Illuminate\Http\Request;
 use App\Models\SertifikatPKL;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage; // Pastikan ini diimpor jika belum ada
 use App\Models\Attendance;
@@ -111,40 +114,56 @@ class SertifikatController extends Controller
     }
 
     public function store(Request $request)
-    {
-        try {
-            $validatedData = $request->validate([
-                'nama_lengkap' => 'required|string|max:50',
-                'asal_sekolah' => 'required|string|max:50',
-                'nim_nis' => 'required|string|max:20|unique:tbl_sertifikat_pkl,nim_nis',
-                'tempat_lahir' => 'required|string|max:50',
-                'tgl_lahir' => 'required|date',
-                'jurusan' => 'required|string|max:100',
-                'tgl_mulai' => 'required|date',
-                'tgl_selesai' => 'required|date|after_or_equal:tgl_mulai',
-                'tgl_sertifikat' => 'required|date|after_or_equal:tgl_selesai',
-                'nm_pembimbing' => 'required|string|max:50',
-                'nik_pembimbing' => 'required|string|max:25',
-                'bidang' => 'required|string|max:50',
-                'jabatan_pembimbing' => 'required|string|max:50',
-                'no_sertifikat' => 'required|string|max:50|unique:tbl_sertifikat_pkl,no_sertifikat',
-                'nm_kadis' => 'required|string|max:50',
-                'nip_kadis' => 'required|string|max:25',
-                'aprove_pembimbing' => 'required|integer|in:0,1',
-                'approve_kadis' => 'required|integer|in:0,1',
-                'sts_diambil' => 'required|integer|in:0,1',
+{
+    try {
+        $validatedData = $request->validate([
+            'nama_lengkap' => 'required|string|max:50',
+            'asal_sekolah' => 'required|string|max:50',
+            'nim_nis' => 'required|string|max:20|unique:tbl_sertifikat_pkl,nim_nis',
+            'tempat_lahir' => 'required|string|max:50',
+            'tgl_lahir' => 'required|date',
+            'jurusan' => 'required|string|max:100',
+            'tgl_mulai' => 'required|date',
+            'tgl_selesai' => 'required|date|after_or_equal:tgl_mulai',
+            'tgl_sertifikat' => 'required|date|after_or_equal:tgl_selesai',
+            'nm_pembimbing' => 'required|string|max:50',
+            'nik_pembimbing' => 'required|string|max:25',
+            'bidang' => 'required|string|max:50',
+            'jabatan_pembimbing' => 'required|string|max:50',
+            'no_sertifikat' => 'required|string|max:50|unique:tbl_sertifikat_pkl,no_sertifikat',
+            'nm_kadis' => 'required|string|max:50',
+            'nip_kadis' => 'required|string|max:25',
+            'aprove_pembimbing' => 'required|integer|in:0,1',
+            'approve_kadis' => 'required|integer|in:0,1',
+            'sts_diambil' => 'required|integer|in:0,1',
+        ]);
+
+        $validatedData['created_id'] = Auth::id();
+
+        // 1️⃣ Simpan sertifikat dulu
+        $sertifikat = SertifikatPKL::create($validatedData);
+
+        // 2️⃣ Cek apakah user dengan nim_nis sudah ada
+        $user = User::where('username', $request->nim_nis)->first();
+
+        if (!$user) {
+            // 3️⃣ Kalau belum ada → buat user baru
+            $user = User::create([
+                'username' => $request->nim_nis,
+                'pass'     => Hash::make('123456'), // default password
+                'role'     => 'siswa',
             ]);
+        }
 
-            $validatedData['created_id'] = Auth::id();
-
-            SertifikatPKL::create($validatedData);
-
-            return redirect()->route('mentor.index')->with('success', 'Sertifikat berhasil ditambahkan.');
+            return redirect()->route('mentor.index')
+                            ->with('success', 'Sertifikat berhasil ditambahkan dan user dibuat.');
         } catch (\Exception $e) {
             Log::error('Error storing sertifikat: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Terjadi kesalahan saat menyimpan data.')->withInput();
+            return redirect()->back()
+                            ->with('error', 'Terjadi kesalahan saat menyimpan data.')
+                            ->withInput();
         }
-    }
+}
 
     public function show(SertifikatPKL $sertifikat)
     {
@@ -383,5 +402,369 @@ class SertifikatController extends Controller
             'recordsFiltered' => intval($recordsFiltered),
             'data' => $formattedData,
         ]);
+
     }
+
+    // Ambil profile saat login
+public function getProfile(Request $request)
+{
+    $user = $request->user();
+
+    // ambil data sertifikat BUKAN berdasarkan user id
+    $profile = SertifikatPKL::where('id_sertifikat', $user->id_sertifikat)->first();
+
+    return response()->json([
+        'user' => [
+            'id' => $user->id,
+            'username' => $user->username,
+            'role' => $user->role,
+        ],
+        'profile' => $profile,
+    ]);
+}
+
+
+
+    // public function getProfile()
+    // {
+    //     $user = Auth::user();
+
+    //     // Ambil data sertifikat berdasarkan relasi
+    //     $sertifikat = $user->sertifikat;
+
+    //     if (!$sertifikat) {
+    //         return response()->json(['message' => 'Data profil tidak ditemukan'], 404);
+    //     }
+
+    //     // Sembunyikan kolom tertentu
+    //     $filteredProfile = collect($sertifikat->toArray())->except([
+    //         'no_sertifikat',
+    //         'nik_pembimbing',
+    //         'jabatan_pembimbing',
+    //         'created_at',
+    //         'updated_at'
+    //     ]);
+
+    //     return response()->json([
+    //         'user' => [
+    //             'id' => $user->id,
+    //             'username' => $user->username,
+    //             'role' => $user->role,
+    //         ],
+    //         'profile' => $filteredProfile
+    //     ]);
+    // }
+
+
+//   terakhir ini, yzng dibawah menggantikan ini
+// public function updateProfile(Request $request)
+// {
+//     $user = Auth::user();
+
+//     // 🔹 Pastikan user punya sertifikat
+//     $sertifikat = $user->id_sertifikat;
+//     if (!$sertifikat) {
+//         return response()->json([
+//             'success' => false,
+//             'message' => 'Data profil tidak ditemukan untuk pengguna ini.'
+//         ], 404);
+//     }
+
+//     // 🔹 Validasi input
+//     $validatedData = $request->validate([
+//         'nama_lengkap' => 'sometimes|string|max:50',
+//         'nim_nis' => 'sometimes|string|max:25',
+//         'asal_sekolah' => 'sometimes|string|max:100',
+//         'jurusan' => 'sometimes|string|max:100',
+//         'tgl_lahir' => 'sometimes|date',
+//         'tempat_lahir' => 'sometimes|string|max:50',
+//     ]);
+
+//     // 🔹 Update data yang dikirim
+//     $sertifikat->fill($validatedData);
+//     $sertifikat->save();
+
+//     return response()->json([
+//         'success' => true,
+//         'message' => 'Profil berhasil diperbarui!',
+//         'profile' => $sertifikat->only([
+//             'nama_lengkap',
+//             'nim_nis',
+//             'asal_sekolah',
+//             'jurusan',
+//             'tgl_lahir',
+//             'tempat_lahir'
+//         ])
+//     ], 200);
+// }
+
+public function updateProfile(Request $request)
+{
+    $user = Auth::user();
+    // $user = auth()->user(); // dari Sanctum
+    $idSertifikat = $user->id_sertifikat; // AMBIL id_sertifikat dari tbl_login
+
+    if (!$idSertifikat) {
+        return response()->json([
+            'success' => false,
+            'message' => 'User tidak memiliki id sertifikat.'
+        ], 404);
+    }
+
+    // CARI DI tbl_sertifikat_pkl BERDASARKAN id_sertifikat
+    $profil = SertifikatPKL::where('id_sertifikat', $idSertifikat)->first();
+
+    if (!$profil) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Data profil tidak ditemukan.'
+        ], 404);
+    }
+
+    // UPDATE DATA
+    $profil->update([
+        'nama_lengkap' => $request->nama_lengkap,
+        'asal_sekolah' => $request->asal_sekolah,
+        'nim_nis' => $request->nim_nis,
+        'tempat_lahir' => $request->tempat_lahir,
+        'tgl_lahir' => $request->tgl_lahir,
+        'jurusan' => $request->jurusan,
+        'bidang' => $request->bidang,
+        'nm_pembimbing' => $request->nm_pembimbing,
+        'jabatan_pembimbing' => $request->jabatan_pembimbing,
+    ]);
+
+    return response()->json([
+        'success' => true,
+        'message' => 'Profil berhasil diperbarui.'
+    ]);
+}
+
+
+// mau update profilenya
+// Bagian update profile
+// public function updateProfile(Request $request)
+// {
+//     $user = Auth::user();
+//     $sertifikat = SertifikatPKL::where('nim_nis', $user->username)->first();
+
+//     if (!$sertifikat) {
+//         return response()->json(['message' => 'Data profil tidak ditemukan'], 404);
+//     }
+
+//     // Validasi data yang boleh diupdate
+//     $validatedData = $request->validate([
+//         'nama_lengkap' => 'sometimes|string|max:50',
+//         'asal_sekolah' => 'sometimes|string|max:50',
+//         'jurusan' => 'sometimes|string|max:100',
+//         'bidang' => 'sometimes|string|max:50',
+//         'tgl_lahir' => 'sometimes|date',
+//         'tempat_lahir' => 'sometimes|string|max:50',
+//         'no_sertifikat' => 'sometimes|string|max:50',
+//         'tgl_sertifikat' => 'sometimes|date',
+//         'nm_pembimbing' => 'sometimes|string|max:50',
+//         'nik_pembimbing' => 'sometimes|string|max:25',
+//         'jabatan_pembimbing' => 'sometimes|string|max:50',
+//     ]);
+
+//     // Pakai update tanpa timestamps
+//     $sertifikat->fill($validatedData);
+//     $sertifikat->save();
+
+//     return response()->json([
+//         'message' => 'Profil berhasil diperbarui',
+//         'data' => $sertifikat
+//     ]);
+// }
+
+
+// // Bagian create profile
+// public function createProfile(Request $request)
+// {
+//     $user = Auth::user();
+
+//     // Cek kalau sudah punya sertifikat, jangan buat lagi
+//     if ($user->id_sertifikat) {
+//         return response()->json([
+//             'message' => 'Profil sudah ada, gunakan endpoint update untuk mengubah.'
+//         ], 400);
+//     }
+
+//     $validatedData = $request->validate([
+//         'nama_lengkap' => 'required|string|max:100',
+//         'asal_sekolah' => 'required|string|max:100',
+//         'nim_nis' => 'required|string|max:50|unique:tbl_sertifikat_pkl,nim_nis',
+//         'tempat_lahir' => 'nullable|string|max:50',
+//         'tgl_lahir' => 'nullable|date',
+//         'jurusan' => 'nullable|string|max:100',
+//         'bidang' => 'nullable|string|max:100',
+//         'tgl_mulai' => 'nullable|date',
+//         'tgl_selesai' => 'nullable|date',
+//         'tgl_sertifikat' => 'nullable|date',
+//         'nm_pembimbing' => 'nullable|string|max:100',
+//         'nik_pembimbing' => 'nullable|string|max:50',
+//         'jabatan_pembimbing' => 'nullable|string|max:50',
+//         'no_sertifikat' => 'nullable|string|max:50',
+//         'nm_kadis' => 'nullable|string|max:100',
+//         'nip_kadis' => 'nullable|string|max:50',
+//         'aprove_pembimbing' => 'nullable|integer',
+//         'approve_kadis' => 'nullable|integer',
+//         'sts_diambil' => 'nullable|integer',
+//     ]);
+
+//     // Buat sertifikat baru
+//     $sertifikat = SertifikatPKL::create([
+//         ...$validatedData,
+//         'tgl_mulai' => $request->input('tgl_mulai', now()),
+//         'tgl_selesai' => $request->input('tgl_selesai', now()->addMonth()),
+//         'tgl_sertifikat' => $request->input('tgl_sertifikat', now()),
+//         'nm_pembimbing' => $request->input('nm_pembimbing', 'Belum ditentukan'),
+//         'nik_pembimbing' => $request->input('nik_pembimbing', '-'),
+//         'jabatan_pembimbing' => $request->input('jabatan_pembimbing', '-'),
+//         'no_sertifikat' => $request->input('no_sertifikat', 'PKL-' . now()->year . '-' . $request->nim_nis),
+//         'nm_kadis' => $request->input('nm_kadis', 'Belum ditentukan'),
+//         'nip_kadis' => $request->input('nip_kadis', '-'),
+//         'aprove_pembimbing' => $request->input('aprove_pembimbing', 0),
+//         'approve_kadis' => $request->input('approve_kadis', 0),
+//         'sts_diambil' => $request->input('sts_diambil', 0),
+//         'created_id' => $user->id,
+//     ]);
+
+//     // Update relasi user → sertifikat
+//     $user->id_sertifikat = $sertifikat->id_sertifikat;
+//     $user->save();
+
+//     return response()->json([
+//         'message' => 'Profil berhasil dibuat',
+//         'data' => $sertifikat
+//     ]);
+// }
+
+
+
+// /**
+//  * ✅ Menampilkan daftar siswa yang belum disetujui pembimbing
+//  */
+public function pending()
+    {
+        $pending = User::with('sertifikat') // 🔹 tambahkan ini
+                ->where('role', 'siswa')
+                ->where('aprove_pembimbing', 0)
+                ->get();
+
+        return view('mentor.pending', compact('pending'));
+
+    }
+
+
+// /**
+//  * ✅ Approve akun siswa + isi data sertifikatnya
+//  */
+public function approve($id)
+{
+    $login = Login::findOrFail($id);
+
+    if (is_null($login->id_sertifikat)) {
+        return redirect()
+            ->back()
+            ->with('error', 'Siswa belum mengisi data sertifikat. Silakan isi terlebih dahulu.');
+    }
+
+    $login->update([
+        'aprove_pembimbing' => 1,
+    ]);
+
+    if ($login->sertifikat) {
+        $login->sertifikat->update([
+            'aprove_pembimbing' => 1,
+        ]);
+    }
+
+    return redirect()
+        ->route('mentor.pending')
+        ->with('success', 'Akun siswa berhasil disetujui oleh pembimbing!');
+}
+
+// // public function approve($id)
+// // {
+// //     $user = User::findOrFail($id);
+
+// //     if (!$user->sertifikat) {
+// //         return redirect()->back()->with('error', 'Data siswa belum lengkap!');
+// //     }
+
+// //     $user->aprove_pembimbing = 1;
+// //     $user->save();
+
+// //     return redirect()->back()->with('success', 'Siswa berhasil disetujui.');
+// // }
+
+  public function showFillForm($id)
+    {
+        $login = Login::findOrFail($id);
+        return view('mentor.fillData', compact('login'));
+    }
+
+public function storeFillData(Request $request, $id)
+{
+    $request->validate([
+        'nama_lengkap'   => 'required|string|max:255',
+        'asal_sekolah'   => 'required|string|max:255',
+        'nim_nis'        => 'required|string|max:50|unique:tbl_sertifikat_pkl,nim_nis',
+        'tempat_lahir'   => 'required|string|max:100',
+        'tgl_lahir'      => 'required|date',
+        'jurusan'        => 'required|string|max:255',
+        'tgl_mulai'      => 'required|date',
+        'tgl_selesai'    => 'required|date|after_or_equal:tgl_mulai',
+        'no_sertifikat'  => 'nullable|string|max:100',
+        'nik_pembimbing' => 'required|string|max:100',
+        'nm_pembimbing'  => 'required|string|max:255',
+        'bidang'         => 'nullable|string|max:255',
+        'nm_kadis'       => 'nullable|string|max:255',
+        'tgl_sertifikat' => 'required|date',
+    ]);
+
+    // 🔹 Ambil user dari tabel login
+    $login = Login::findOrFail($id);
+
+    // 🔹 Simpan sertifikat baru
+    $sertifikat = SertifikatPKL::create([
+        'nama_lengkap'   => $request->nama_lengkap,
+        'asal_sekolah'   => $request->asal_sekolah,
+        'nim_nis'        => $request->nim_nis,
+        'tempat_lahir'   => $request->tempat_lahir,
+        'tgl_lahir'      => $request->tgl_lahir,
+        'jurusan'        => $request->jurusan,
+        'tgl_mulai'      => $request->tgl_mulai,
+        'tgl_selesai'    => $request->tgl_selesai,
+        'no_sertifikat'  => $request->no_sertifikat,
+        'nik_pembimbing' => $request->nik_pembimbing,
+        'jabatan_pembimbing' => $request->jabatan_pembimbing,
+        'nm_pembimbing'  => $request->nm_pembimbing,
+        'bidang'         => $request->bidang,
+        'nm_kadis'       => $request->nm_kadis,
+        'nip_kadis'      => $request->nip_kadis,
+        'approve_kadis'  => $request->approve_kadis,
+        'tgl_sertifikat' => $request->tgl_sertifikat,
+        'aprove_pembimbing' => 1,
+        'sts_diambil' => 0,
+        'created_id'     => Auth::id(),
+    ]);
+    
+
+    // 🔹 Update tabel login supaya nyambung ke sertifikat barusan
+    $login->update([
+        'id_sertifikat' => $sertifikat->id_sertifikat,
+        'aprove_pembimbing' => 1,
+    ]);
+
+    return redirect()
+        ->route('mentor.pending')
+        ->with('success', 'Data sertifikat berhasil disimpan untuk ' . $login->username);
+}
+
+
+
+
+
 }

@@ -15,8 +15,11 @@ class Kernel extends HttpKernel
             // ... middleware web lainnya
         ],
 
+        // no 01
         'api' => [
-            // ... middleware api lainnya
+            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+            'throttle:api',
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
         ],
     ];
 

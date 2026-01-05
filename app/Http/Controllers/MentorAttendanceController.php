@@ -89,4 +89,37 @@ class MentorAttendanceController extends Controller
             'data' => $formattedData,
         ]);
     }
+
+    public function izinList()
+    {
+        $izin = Attendance::with('sertifikat')
+            ->where('status', 'Izin') // kalau di DB kamu lowercase jadi 'izin'
+            ->orderBy('created_at', 'DESC')
+            ->get();
+
+        return view('mentor.izin', compact('izin'));
+    }
+
+    /**
+     * Approve izin (dipanggil mentor).
+     */
+    public function approveIzin($id)
+    {
+        // update kolom approved_status menjadi 'approved'
+        Attendance::where('id', $id)->update(['approved_status' => 'approved']);
+
+        return back()->with('success', 'Izin berhasil disetujui.');
+    }
+
+    /**
+     * Reject/deny izin (dipanggil mentor).
+     */
+    public function rejectIzin($id)
+    {
+        Attendance::where('id', $id)->update(['approved_status' => 'rejected']);
+
+        return back()->with('success', 'Izin berhasil ditolak.');
+    }
+
+
 }

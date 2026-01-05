@@ -14,8 +14,10 @@ return [
     */
 
     'defaults' => [
-        'guard' => env('AUTH_GUARD', 'web'),
-        'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
+        // 'guard' => env('AUTH_GUARD', 'web'),
+        'guard' => 'web',
+        'password' => 'logins',
+        // 'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
     ],
 
     /*
@@ -38,8 +40,13 @@ return [
     'guards' => [
         'web' => [
             'driver' => 'session',
-            'provider' => 'users',
+            'provider' => 'logins',
         ],
+            'login_api' => [
+        'driver' => 'token',
+        'provider' => 'logins',
+    ],
+
     ],
 
     /*
@@ -64,6 +71,11 @@ return [
             'driver' => 'eloquent',
             'model' =>  App\Models\User::class,
         ],
+
+        'logins' => [
+        'driver' => 'eloquent',
+        'model' => App\Models\Login::class,
+    ],
 
         // 'users' => [
         //     'driver' => 'database',
